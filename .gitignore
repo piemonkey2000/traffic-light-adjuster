@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+# Built by sim/network.py from the plain XML files
+sim/network/*.net.xml
