@@ -4,4 +4,5 @@ traci>=1.29
 sumolib>=1.29
 numpy>=1.26
 pytest>=8
-# Milestone 2 (RL agent) will add: tensorflow
+# RL agent
+tensorflow>=2.18

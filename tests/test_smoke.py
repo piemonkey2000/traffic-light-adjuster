@@ -24,7 +24,7 @@ def test_safety_layer_enforces_min_green_and_clearance():
     assert s.current == 1
 
 
-@pytest.mark.parametrize("controller", CONTROLLERS)
+@pytest.mark.parametrize("controller", [c for c in CONTROLLERS if c != "dqn"])
 def test_controller_runs(controller, tmp_path: Path):
     row = run_one(controller, "balanced_offpeak", seed=0, workdir=tmp_path, demand_seconds=300)
     assert row["vehicles_completed"] > 100

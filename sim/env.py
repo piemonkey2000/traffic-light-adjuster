@@ -62,6 +62,7 @@ class TrafficSignalEnv:
         min_green: int = 7,
         seed: int = 0,
         gui: bool = False,
+        reward_fn: str = "queue",
     ):
         if mode not in ("agent", "program"):
             raise ValueError(mode)
@@ -76,6 +77,9 @@ class TrafficSignalEnv:
         self.min_green = min_green
         self.seed = seed
         self.gui = gui
+        if reward_fn not in ("queue", "wait"):
+            raise ValueError(reward_fn)
+        self.reward_fn = reward_fn
 
         self.greens = network.green_states(self.net_file)
         self.links = network.link_lanes(self.net_file)
@@ -176,7 +180,16 @@ class TrafficSignalEnv:
         return sum(self.conn.lane.getWaitingTime(l) for l in self.in_lanes)
 
     def reward(self) -> float:
-        """Drop in total waiting time on the approaches since the last decision (higher is better)."""
+        """Reward for the last `delta_t` seconds (higher is better).
+
+        "queue" (default): minus the mean number of stopped vehicles on the
+        approaches, scaled by 1/10. Total delay is the queue integrated over
+        time, so this directly targets delay.
+        "wait": the drop in accumulated waiting time on the approaches, /100.
+        """
+        if self.reward_fn == "queue":
+            recent = self.queues[-self.delta_t:] or [0]
+            return -float(np.mean(recent)) / 10.0
         wait = self.total_waiting()
         r = (self._last_wait - wait) / 100.0
         self._last_wait = wait
