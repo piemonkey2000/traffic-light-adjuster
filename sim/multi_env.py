@@ -1,5 +1,12 @@
 """Environment for a network with several signals, one agent decision per signal.
 
+Modes:
+* "agent": the agent picks each signal's next green stage every `delta_t` s (through `SafetyLayer`).
+* "program": SUMO runs fixed programs (`program_ids`), no agent.
+* "tune": SUMO's actuated control runs every signal; every `delta_t` s the agent picks, per
+  signal, which preset of min/max greens the actuated controller uses (programs "p0".."pN",
+  see `baselines.multi.write_actuated_presets`). Gap-out, yellow and all-red stay with SUMO.
+
 Every `delta_t` seconds each signal receives an action (the green stage it
 wants next), applied through its own `SafetyLayer`. Observations have the same
 layout at every signal so one shared network can control all of them:
@@ -101,10 +108,21 @@ class MultiSignalEnv:
         return len(self.signals)
 
     @property
+    def num_presets(self) -> int:
+        return 4
+
+    @property
+    def num_actions(self) -> int:
+        return self.num_presets if self.mode == "tune" else MAX_STAGES
+
+    @property
     def obs_dim(self) -> int:
-        return len(LEGS) * len(TURNS) * 2 + len(LEGS) + MAX_STAGES + 1 + self.num_signals
+        extra = self.num_presets if self.mode == "tune" else 0  # current preset, one-hot
+        return len(LEGS) * len(TURNS) * 2 + len(LEGS) + MAX_STAGES + 1 + self.num_signals + extra
 
     def masks(self) -> np.ndarray:
+        if self.mode == "tune":
+            return np.ones((self.num_signals, self.num_presets), np.float32)
         m = np.zeros((self.num_signals, MAX_STAGES), np.float32)
         for k, s in enumerate(self.signals):
             m[k, : len(s.greens)] = 1.0
@@ -136,9 +154,13 @@ class MultiSignalEnv:
         self.queues: list[int] = []
         self.signal_queues: list[np.ndarray] = []
         self.teleports = 0
+        self.chosen: list[int] = []
         if self.mode == "program":
             for tid, pid in self.program_ids.items():
                 conn.trafficlight.setProgram(tid, pid)
+        elif self.mode == "tune":
+            for s in self.signals:
+                conn.trafficlight.setProgram(s.tls_id, "p0")
         else:
             self.safety = [SafetyLayer(s.greens, min_green=self.min_green, yellow_time=network.YELLOW_TIME,
                                        all_red_time=network.ALL_RED_TIME, max_green=self.max_green)
@@ -170,9 +192,16 @@ class MultiSignalEnv:
         self.signal_queues.append(np.array([sum(halt[l] for l in s.in_lanes) for s in self.signals], np.float32))
 
     def step(self, actions):
-        assert self.mode == "agent"
-        for k, (layer, a) in enumerate(zip(self.safety, actions)):
-            layer.request(int(a) % len(self.signals[k].greens))
+        assert self.mode in ("agent", "tune")
+        if self.mode == "tune":
+            for s, a in zip(self.signals, actions):
+                pid = f"p{int(a)}"
+                if self.conn.trafficlight.getProgram(s.tls_id) != pid:
+                    self.conn.trafficlight.setProgram(s.tls_id, pid)
+                self.chosen.append(int(a))
+        else:
+            for k, (layer, a) in enumerate(zip(self.safety, actions)):
+                layer.request(int(a) % len(self.signals[k].greens))
         for _ in range(self.delta_t):
             self._sim_second()
             if self.done:
@@ -214,12 +243,20 @@ class MultiSignalEnv:
                 f.append(sum(h(l) for l in ls) / cap)
             stage = np.zeros(MAX_STAGES)
             green_time = 0.0
+            extra = []
             if self.mode == "agent":
                 stage[self.safety[k].current] = 1.0
                 green_time = min(self.safety[k].time_in_green / 60.0, 1.0)
+            else:
+                tl = self.conn.trafficlight
+                stage[min(tl.getPhase(s.tls_id) // 3, MAX_STAGES - 1)] = 1.0
+                green_time = min(tl.getSpentDuration(s.tls_id) / 60.0, 1.0)
+                if self.mode == "tune":
+                    extra = np.zeros(self.num_presets)
+                    extra[int(tl.getProgram(s.tls_id)[1:])] = 1.0
             ident = np.zeros(self.num_signals)
             ident[k] = 1.0
-            obs[k] = np.concatenate([f, stage, [green_time], ident])
+            obs[k] = np.concatenate([f, stage, [green_time], ident, extra])
         return obs
 
     def longest_wait(self, s: SignalInfo) -> float:

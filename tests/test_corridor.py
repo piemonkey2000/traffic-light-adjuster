@@ -34,3 +34,23 @@ def test_actuated_runs_short(tmp_path):
     m = env.run_program()
     assert m.vehicles_completed > 300
     assert np.isfinite(m.mean_delay)
+
+
+def test_tune_mode_standard_preset_matches_plain_actuated(tmp_path):
+    """Always choosing the "standard" preset must reproduce the plain actuated baseline exactly."""
+    net = bc.build_network()
+    routes = bc.SCENARIOS["am_peak_2012"].write(tmp_path / "am.rou.xml", seed=0, end=300)
+    kw = dict(demand_seconds=300, drain_seconds=300, use_libsumo=False)
+    act = multi.write_actuated(bc.signals(net), tmp_path / "act.add.xml")
+    plain = MultiSignalEnv(routes, net, bc.signals(net), mode="program", additional_files=[act],
+                           program_ids={t: "actuated" for t in bc.TLS_IDS}, **kw)
+    plain.reset()
+    a = plain.run_program()
+    presets = multi.write_actuated_presets(bc.signals(net), tmp_path / "p.add.xml", "mild")
+    tuned = MultiSignalEnv(routes, net, bc.signals(net), mode="tune", additional_files=[presets], delta_t=60, **kw)
+    obs, done = tuned.reset(), False
+    assert obs.shape == (8, tuned.obs_dim)
+    while not done:
+        _, _, done, _ = tuned.step([0] * 8)
+    b = tuned.metrics()
+    assert (a.vehicles_completed, round(a.mean_delay, 6)) == (b.vehicles_completed, round(b.mean_delay, 6))

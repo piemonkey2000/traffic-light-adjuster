@@ -130,6 +130,37 @@ Results, mean of 3 test seeds ([full tables](experiments/results/belleview_corri
 
 The modelled corridor is oversaturated in both peaks with every controller, worst around the I-25 ramps, which matches the study's description of the interchange. It is also more congested than reality would allow: delays of 4 to 6 minutes per trip are likely too high. Likely causes are the simplified ramp geometry (I-25 itself is not modelled), full-length turn bays, and SUMO's lane changing in very short blocks. Calibrating the model against observed travel times would be the next step before trusting the absolute numbers.
 
+### Agent tuning actuated control
+
+Here SUMO's actuated control keeps running every signal, so gap-out, yellow and all-red stay as they are. Once a minute the agent picks, for each signal, one of four sets of green limits (main-street through / cross street / left turns, in seconds):
+
+| Preset | Max greens (`mild` set) |
+| --- | --- |
+| standard (plain actuated) | 60 / 60 / 30 |
+| favour Belleview | 75 / 45 / 25 |
+| favour cross street | 50 / 75 / 30 |
+| short cycle | 45 / 45 / 25 |
+
+```bash
+python -m agent.train_multi --mode tune --presets mild --delta-t 60 --episodes 40 --neighbor-weight 0.5 \
+    --epsilon-decay-steps 20000 --learning-starts 2000 --train-every 1                      # ~45 min
+python -m experiments.run_multi --controllers fixed_time actuated max_pressure dqn dqn_tuned_actuated
+```
+
+Results, mean of 3 test seeds:
+
+| Peak | Measure | Actuated | RL picks stages | RL tunes actuated |
+| --- | --- | ---: | ---: | ---: |
+| AM | Mean delay per trip (s) | 288 | **234** | 334 |
+| AM | Vehicles served | **17,932** | 17,469 | 16,780 |
+| PM | Mean delay per trip (s) | 277 | 307 | **274** |
+| PM | Vehicles served | 20,241 | 18,723 | **20,305** |
+| PM | Worst entry delay (s) | **692** | 866 | 812 |
+
+**Tuning actuated control did not beat plain actuated.** In the PM peak it roughly ties: 1% less delay and 64 more vehicles served, but the worst-served entry waits about 2 minutes longer. In the AM peak it is clearly worse. The agent mostly picks "favour cross street" (about 50% of decisions) and "short cycle" (25 to 40%), and almost never "favour Belleview". A version with larger changes (`wide` presets, 90 / 30 / 20 and similar) did worse in validation, and so did deciding every 30 s instead of every 60 s (logs in `models/`). Validation scores (lower is better): plain actuated 801, `mild` tuner 854, `wide` tuner 872.
+
+The likely reason is the one above: the modelled corridor is heavily oversaturated, so changes in green limits mostly move queues from one block to the next. Calibrating the model is still the most useful next step.
+
 ## Roadmap
 
 1. Simulated intersection and baselines (done)

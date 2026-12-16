@@ -134,3 +134,50 @@ def run_max_pressure(env: MultiSignalEnv):
     while not done:
         _, _, done, _ = env.step(max_pressure_actions(env))
     return env.metrics()
+
+
+# ----- presets for an agent that tunes actuated control ----------------------------------------
+# Each preset is an actuated program with the same stages as `write_actuated`; only the
+# minimum and maximum green per stage differ: (main-street through, cross-street stages, lefts).
+PRESET_SETS = {
+    # Large changes from the standard actuated limits.
+    "wide": {
+        "standard": (60, 60, 30),          # the plain actuated baseline
+        "favour_belleview": (90, 30, 20),  # long Belleview greens, short cross-street and left stages
+        "favour_cross": (40, 60, 30),      # cap Belleview, give cross streets and ramps more time
+        "short_cycle": (30, 30, 15),       # halve every max green: quick turnover, less spillback
+    },
+    # Gentle nudges around the standard limits.
+    "mild": {
+        "standard": (60, 60, 30),
+        "favour_belleview": (75, 45, 25),
+        "favour_cross": (50, 75, 30),
+        "short_cycle": (45, 45, 25),
+    },
+}
+PRESETS = PRESET_SETS["wide"]
+PRESET_NAMES = list(PRESETS)
+
+
+def _stage_kind(state: str, legs) -> str:
+    if _is_left_stage(state, legs):
+        return "left"
+    green_legs = {leg for c, (leg, _) in zip(state, legs) if c == "G"}
+    return "main" if green_legs & {"E", "W"} else "cross"
+
+
+def write_actuated_presets(signals, path: Path, preset_set: str = "wide") -> Path:
+    """One actuated program per preset per signal, program ids p0..p3 (order of PRESET_NAMES).
+    Switching program mid-run keeps the current stage and its elapsed time, so the agent only
+    changes the limits that SUMO's gap-out logic works within."""
+    lines = ['<additional>']
+    for s in signals:
+        kinds = [_stage_kind(g, s.link_legs) for g in s.greens]
+        mins = [5 if k == "left" else 10 for k in kinds]
+        for k, name in enumerate(PRESET_NAMES):
+            main, cross, left = PRESET_SETS[preset_set][name]
+            maxs = [{"main": main, "cross": cross, "left": left}[kd] for kd in kinds]
+            lines += _program(s, f"p{k}", "actuated", mins, mins, maxs)
+    lines.append('</additional>')
+    Path(path).write_text("\n".join(lines) + "\n")
+    return Path(path)
