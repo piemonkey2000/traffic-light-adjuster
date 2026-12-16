@@ -6,3 +6,4 @@ venv/
 # Built by sim/network.py from the plain XML files
 sim/network/*.net.xml
 sim/network/belleview_quebec/
+sim/network/belleview_corridor/

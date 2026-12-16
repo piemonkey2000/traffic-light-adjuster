@@ -104,11 +104,37 @@ Results, mean of 3 test seeds ([full tables](experiments/results/belleview_quebe
 
 Limitations: the counts are from 2012 and there is only one day of them, so the test runs replay the same day with different random arrivals; the agent has not been tested on a day it never saw. The I-25 ramp signals about 140 m east are not modelled, the northbound slip lane is treated as signal-controlled, and there are no pedestrians. Newer counts are available from Greenwood Village through a public records request.
 
+## Belleview corridor through I-25 (milestone 4)
+
+`belleview_corridor` simulates all 8 signals on E Belleview Ave covered by the Arapahoe County study, west to east: Monaco St, Niagara St, Quebec St, the I-25 southbound ramps, the I-25 northbound ramps, DTC Pkwy / Syracuse St, Ulster St and DTC Blvd (1.9 km).
+
+* **Layout**: signal positions and lane uses from OpenStreetMap (`sim/sites/belleview_corridor.py`, one `Junction` per signal with the OSM way ids). Through lanes feed every lane of the next block, so short blocks at the interchange don't force last-second lane changes.
+* **Demand**: 15-minute turning counts at all 8 intersections (22 May 2012, `sim/sites/data/belleview_corridor_counts_2012.csv`), turned into routes with SUMO's `routeSampler` so turning volumes match the counts everywhere at once (about 97% of counted turns, GEH < 5 at about 92% of count locations). Each seed samples a different set of vehicles.
+* **Agent**: one shared DQN controls all 8 signals (`agent/train_multi.py`, `sim/multi_env.py`). Each signal sees its own lane groups, how full the next blocks are, its stage and which signal it is. The reward is its own queues plus half of its neighbours' rewards (cooperative), with a long-wait penalty. A 90 s max green applies to every signal, as on real controllers.
+
+```bash
+python -m agent.train_multi --episodes 40 --neighbor-weight 0.5      # ~1 hour on 4 CPU cores
+python -m experiments.run_multi --controllers fixed_time actuated max_pressure dqn
+```
+
+Results, mean of 3 test seeds ([full tables](experiments/results/belleview_corridor_comparison.md)):
+
+| Peak | Measure | Fixed-time + green wave | Actuated | Max pressure | RL agent |
+| --- | --- | ---: | ---: | ---: | ---: |
+| AM | Mean delay per trip (s) | 365 | 288 | 437 | **234** |
+| AM | Vehicles served / still queued | 16,535 / 2,446 | **17,932 / 1,049** | 11,320 / 7,661 | 17,469 / 1,512 |
+| PM | Mean delay per trip (s) | 328 | **277** | 406 | 307 |
+| PM | Vehicles served / still queued | 19,780 / 3,181 | **20,241 / 2,720** | 15,279 / 7,682 | 18,723 / 4,238 |
+
+**Actuated control is still the best overall on the corridor.** The agent has the lowest delay per completed trip in the AM peak, but it serves about 460 fewer vehicles, so part of that gain is vehicles it left in the queue. In the PM peak it is behind actuated on every measure. A cooperative reward clearly helped: the same agent with purely local rewards scored about 10% worse in validation (`models/belleview_corridor_dqn_local_reward.log.csv`).
+
+The modelled corridor is oversaturated in both peaks with every controller, worst around the I-25 ramps, which matches the study's description of the interchange. It is also more congested than reality would allow: delays of 4 to 6 minutes per trip are likely too high. Likely causes are the simplified ramp geometry (I-25 itself is not modelled), full-length turn bays, and SUMO's lane changing in very short blocks. Calibrating the model against observed travel times would be the next step before trusting the absolute numbers.
+
 ## Roadmap
 
 1. Simulated intersection and baselines (done)
 2. TensorFlow RL timing agent, compared against the baselines (done)
 3. Real intersection (Belleview & Quebec): OSM layout, 2012 counts (done)
-4. Corridor of 2 to 4 intersections
+4. Belleview corridor: 8 signals through I-25 (done; agent not yet better than actuated)
 5. Camera-based vehicle detection feeding the agent
 6. Shadow mode against real data from a partner agency

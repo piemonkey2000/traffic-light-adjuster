@@ -6,3 +6,6 @@ numpy>=1.26
 pytest>=8
 # RL agent
 tensorflow>=2.18
+# Corridor (milestone 4): faster SUMO bindings and routeSampler's optimiser
+libsumo>=1.29
+scipy>=1.11

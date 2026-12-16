@@ -40,3 +40,25 @@ def get_site(name: str) -> Site:
     if name not in SITES:
         raise KeyError(f"unknown site {name!r}; choose from {sorted(SITES)}")
     return SITES[name]
+
+
+@dataclass(frozen=True)
+class MultiSite:
+    """A network with several signals (see `sim.multi_env.MultiSignalEnv`)."""
+    name: str
+    description: str
+    build: Callable[[], Path]
+    signals: Callable  # net_file -> list[SignalInfo]
+    scenarios: dict  # name -> object with .write(path, seed, scale, end) and .duration
+    volumes: Callable  # scenario -> {tls: {(leg, turn): veh/h}} for fixed-time plans
+    positions: dict[str, float]
+
+
+def _multi_sites() -> dict[str, MultiSite]:
+    from sim.sites import belleview_corridor as bc
+
+    return {"belleview_corridor": MultiSite("belleview_corridor", bc.DESCRIPTION, bc.build_network, bc.signals,
+                                            bc.SCENARIOS, bc.average_volumes, {j.id: j.x for j in bc.JUNCTIONS})}
+
+
+MULTI_SITES = _multi_sites()

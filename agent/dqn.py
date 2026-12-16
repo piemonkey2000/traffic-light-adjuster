@@ -39,25 +39,28 @@ def build_q_network(obs_dim: int, num_actions: int, hidden=(128, 128)) -> keras.
 
 
 class ReplayBuffer:
-    def __init__(self, capacity: int, obs_dim: int, seed: int = 0):
+    def __init__(self, capacity: int, obs_dim: int, seed: int = 0, num_actions: int = 1):
         self.obs = np.zeros((capacity, obs_dim), np.float32)
         self.next_obs = np.zeros((capacity, obs_dim), np.float32)
         self.actions = np.zeros(capacity, np.int32)
         self.rewards = np.zeros(capacity, np.float32)
         self.dones = np.zeros(capacity, np.float32)
+        self.next_masks = np.ones((capacity, num_actions), np.float32)
         self.capacity, self.size, self.pos = capacity, 0, 0
         self.rng = np.random.default_rng(seed)
 
-    def add(self, obs, action, reward, next_obs, done):
+    def add(self, obs, action, reward, next_obs, done, next_mask=None):
         i = self.pos
         self.obs[i], self.actions[i], self.rewards[i] = obs, action, reward
         self.next_obs[i], self.dones[i] = next_obs, float(done)
+        self.next_masks[i] = 1.0 if next_mask is None else next_mask
         self.pos = (self.pos + 1) % self.capacity
         self.size = min(self.size + 1, self.capacity)
 
     def sample(self, n: int):
         idx = self.rng.integers(0, self.size, n)
-        return self.obs[idx], self.actions[idx], self.rewards[idx], self.next_obs[idx], self.dones[idx]
+        return (self.obs[idx], self.actions[idx], self.rewards[idx], self.next_obs[idx], self.dones[idx],
+                self.next_masks[idx])
 
 
 class DQNAgent:
@@ -69,7 +72,7 @@ class DQNAgent:
         self.target = build_q_network(obs_dim, num_actions, self.cfg.hidden)
         self.target.set_weights(self.q.get_weights())
         self.optimizer = keras.optimizers.Adam(self.cfg.learning_rate)
-        self.buffer = ReplayBuffer(self.cfg.buffer_size, obs_dim, seed)
+        self.buffer = ReplayBuffer(self.cfg.buffer_size, obs_dim, seed, num_actions)
         self.rng = np.random.default_rng(seed)
         self.steps = 0
 
@@ -83,14 +86,24 @@ class DQNAgent:
             return int(self.rng.integers(self.num_actions))
         return int(np.argmax(self._q_values(obs[None, :])[0]))
 
+    def act_batch(self, obs: np.ndarray, masks: np.ndarray, greedy: bool = False) -> np.ndarray:
+        """One action per row (one per signal), only among each row's allowed actions."""
+        q = np.asarray(self._q_values(obs)) - (1.0 - masks) * 1e9
+        actions = np.argmax(q, axis=1)
+        if not greedy:
+            for k in range(len(actions)):
+                if self.rng.random() < self.epsilon:
+                    actions[k] = self.rng.choice(np.flatnonzero(masks[k]))
+        return actions
+
     @tf.function(reduce_retracing=True)
     def _q_values(self, obs):
         return self.q(obs, training=False)
 
     @tf.function(reduce_retracing=True)
-    def _train_step(self, obs, actions, rewards, next_obs, dones):
-        # Double DQN: online net picks the next action, target net scores it.
-        next_a = tf.argmax(self.q(next_obs, training=False), axis=1, output_type=tf.int32)
+    def _train_step(self, obs, actions, rewards, next_obs, dones, next_masks):
+        # Double DQN: online net picks the next (allowed) action, target net scores it.
+        next_a = tf.argmax(self.q(next_obs, training=False) - (1.0 - next_masks) * 1e9, axis=1, output_type=tf.int32)
         next_q = tf.gather(self.target(next_obs, training=False), next_a, axis=1, batch_dims=1)
         target = rewards + self.cfg.gamma * (1.0 - dones) * next_q
         with tf.GradientTape() as tape:
@@ -101,9 +114,9 @@ class DQNAgent:
         self.optimizer.apply_gradients(zip(grads, self.q.trainable_variables))
         return loss
 
-    def observe(self, obs, action, reward, next_obs, done) -> float | None:
+    def observe(self, obs, action, reward, next_obs, done, next_mask=None) -> float | None:
         """Store a transition and learn from a batch. Returns the loss when a step was taken."""
-        self.buffer.add(obs, action, reward, next_obs, done)
+        self.buffer.add(obs, action, reward, next_obs, done, next_mask)
         self.steps += 1
         loss = None
         if self.buffer.size >= self.cfg.learning_starts and self.steps % self.cfg.train_every == 0:
@@ -125,3 +138,7 @@ class GreedyPolicy:
 
     def act(self, obs: np.ndarray) -> int:
         return int(np.argmax(self.q(obs[None, :], training=False)[0]))
+
+    def act_batch(self, obs: np.ndarray, masks: np.ndarray) -> np.ndarray:
+        q = np.asarray(self.q(obs, training=False)) - (1.0 - masks) * 1e9
+        return np.argmax(q, axis=1)

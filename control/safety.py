@@ -37,6 +37,7 @@ class SafetyLayer:
     min_green: int = 7
     yellow_time: int = 3
     all_red_time: int = 2
+    max_green: int | None = None  # force a change after this long, like a real controller's max green
     current: int = 0
     time_in_green: int = 0
     _pending: list[list] = field(default_factory=list)  # [state, seconds_left]
@@ -63,6 +64,8 @@ class SafetyLayer:
 
     def tick(self) -> str:
         """Advance one second. Returns the signal state to show during that second."""
+        if not self._pending and self.max_green and self.time_in_green >= self.max_green:
+            self.request((self.current + 1) % len(self.greens))
         if self._pending:
             state = self._pending[0][0]
             self._pending[0][1] -= 1

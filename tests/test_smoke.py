@@ -30,3 +30,9 @@ def test_controller_runs(controller, tmp_path: Path):
     assert row["vehicles_completed"] > 100
     assert row["vehicles_unfinished"] == 0
     assert 0 < row["mean_delay"] < 120
+
+
+def test_safety_layer_max_green_forces_a_change():
+    s = SafetyLayer(["Gr", "rG"], min_green=2, yellow_time=1, all_red_time=1, max_green=5)
+    shown = [s.tick() for _ in range(8)]
+    assert shown == ["Gr"] * 5 + ["yr", "rr", "rG"]
