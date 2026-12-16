@@ -41,11 +41,16 @@ def lane_flows(scenario: Scenario, net_file: Path) -> dict[str, float]:
 def webster_greens(scenario: Scenario, net_file: Path) -> tuple[list[float], float]:
     greens = network.green_states(net_file)
     links = network.link_lanes(net_file)
+    dirs = network.link_directions(net_file)
     flows = lane_flows(scenario, net_file)
     ratios = []
     for state in greens:
-        # Critical lane: highest-flow lane with a protected green ('G') in this phase.
-        lanes = {links[i][0] for i, c in enumerate(state) if c == "G"}
+        # Critical lane: highest-flow lane with a protected green ('G') in this phase. In a
+        # protected-left stage only the left-turn lanes count (right-turn overlaps ride along).
+        green = [i for i, c in enumerate(state) if c == "G"]
+        if any(dirs[i] in "lL" for i in green) and not any(dirs[i] == "s" for i in green):
+            green = [i for i in green if dirs[i] in "lL"]
+        lanes = {links[i][0] for i in green}
         ratios.append(max((flows.get(l, 0.0) for l in lanes), default=0.0) / SATURATION_FLOW)
     lost = len(greens) * (network.YELLOW_TIME + network.ALL_RED_TIME)
     Y = min(sum(ratios), 0.9)

@@ -17,8 +17,10 @@ LEFT_MIN, LEFT_MAX = 5, 25
 
 def write_actuated(net_file: Path, out: Path) -> Path:
     greens = network.green_states(net_file)
-    # Protected-left phases are the ones with few green links.
-    is_left = [sum(c == "G" for c in s) <= 2 for s in greens]
+    dirs = network.link_directions(net_file)
+    # Protected-left stages: some left turn is green and no through movement is.
+    is_left = [any(c == "G" and d in "lL" for c, d in zip(s, dirs))
+               and not any(c == "G" and d == "s" for c, d in zip(s, dirs)) for s in greens]
     mins = [LEFT_MIN if l else THROUGH_MIN for l in is_left]
     maxs = [LEFT_MAX if l else THROUGH_MAX for l in is_left]
     return write_program(out, "actuated", greens, durations=mins, kind="actuated",

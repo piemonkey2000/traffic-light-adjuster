@@ -1,0 +1,23 @@
+# Turning movement counts, E Belleview Ave & S Quebec St, Greenwood Village CO, Tuesday 2012-05-22.
+# Source: Arapahoe County, Belleview Avenue Corridor Study (Sept 2015), Appendix A - Traffic Count Data,
+# file "#3 QUEBEC&BELLEVIEW" AM and PM, all vehicles (cars + trucks). Vehicles per 15 minutes.
+# https://files.arapahoeco.gov/Public%20Works_Development/Transportation/I-25-Belleview%20Interchange/Belleview%20Appendixes/Appendix%20A%20-%20Traffic%20Count%20Data.pdf
+# SB = from north (Quebec), WB = from east (Belleview), NB = from south (Quebec), EB = from west (Belleview).
+# "other" columns (mostly U-turns, 0-8 per interval) are left out.
+start,SB_L,SB_T,SB_R,WB_L,WB_T,WB_R,NB_L,NB_T,NB_R,EB_L,EB_T,EB_R
+07:00,29,12,6,86,216,40,55,10,114,14,378,81
+07:15,28,15,11,134,277,54,51,15,153,8,355,113
+07:30,34,17,16,126,308,49,94,11,149,14,389,112
+07:45,36,16,13,158,291,45,81,8,147,7,346,113
+08:00,29,15,4,127,289,41,46,7,123,17,387,111
+08:15,35,21,12,150,286,42,55,4,107,7,374,120
+08:30,26,17,11,131,282,41,62,6,95,9,348,117
+08:45,27,16,12,121,287,28,56,10,81,20,348,120
+16:00,24,8,6,111,353,19,175,5,198,5,250,61
+16:15,16,10,12,112,399,22,111,8,168,13,305,55
+16:30,46,7,14,113,323,32,194,8,167,6,249,69
+16:45,28,10,12,120,448,27,129,9,168,12,327,96
+17:00,22,20,18,146,413,35,138,15,224,6,263,98
+17:15,32,31,20,126,409,36,131,8,161,13,359,116
+17:30,15,29,10,138,428,40,114,1,178,8,290,99
+17:45,17,18,9,135,370,41,148,8,188,12,253,76

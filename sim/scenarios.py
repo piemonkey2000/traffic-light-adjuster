@@ -23,7 +23,9 @@ DEFAULT_TURNS = {"left": 0.15, "through": 0.75, "right": 0.10}
 class Window:
     begin: int  # seconds
     end: int  # seconds
-    volumes: dict[str, float]  # veh/h per approach
+    volumes: dict[str, float] = field(default_factory=dict)  # veh/h per approach, split by `turns`
+    # Or give counted veh/h per (from approach, to approach) movement directly:
+    movements: dict[tuple[str, str], float] | None = None
 
 
 @dataclass(frozen=True)
@@ -37,22 +39,31 @@ class Scenario:
     def duration(self) -> int:
         return max(w.end for w in self.windows)
 
-    def average_volumes(self) -> dict[str, float]:
-        """Time-weighted average veh/h per approach over the whole scenario."""
-        total = {a: 0.0 for a in APPROACHES}
-        for w in self.windows:
-            for a in APPROACHES:
-                total[a] += w.volumes.get(a, 0.0) * (w.end - w.begin)
-        return {a: v / self.duration for a, v in total.items()}
-
-    def movement_volumes(self, volumes: dict[str, float] | None = None) -> dict[tuple[str, str], float]:
-        """veh/h per (from approach, to approach) movement."""
-        volumes = volumes or self.average_volumes()
+    def window_movements(self, w: Window) -> dict[tuple[str, str], float]:
+        """veh/h per (from approach, to approach) movement during one window."""
+        if w.movements is not None:
+            return dict(w.movements)
         out = {}
         for a in APPROACHES:
-            out[(a, LEFT[a])] = volumes[a] * self.turns["left"]
-            out[(a, THROUGH[a])] = volumes[a] * self.turns["through"]
-            out[(a, RIGHT[a])] = volumes[a] * self.turns["right"]
+            v = w.volumes.get(a, 0.0)
+            out[(a, LEFT[a])] = v * self.turns["left"]
+            out[(a, THROUGH[a])] = v * self.turns["through"]
+            out[(a, RIGHT[a])] = v * self.turns["right"]
+        return out
+
+    def movement_volumes(self) -> dict[tuple[str, str], float]:
+        """Time-weighted average veh/h per movement over the whole scenario."""
+        total: dict[tuple[str, str], float] = {}
+        for w in self.windows:
+            for k, v in self.window_movements(w).items():
+                total[k] = total.get(k, 0.0) + v * (w.end - w.begin)
+        return {k: v / self.duration for k, v in total.items()}
+
+    def average_volumes(self) -> dict[str, float]:
+        """Time-weighted average veh/h per approach over the whole scenario."""
+        out = {a: 0.0 for a in APPROACHES}
+        for (src, _), v in self.movement_volumes().items():
+            out[src] += v
         return out
 
 
@@ -98,13 +109,13 @@ def write_routes(scenario: Scenario, path: Path, scale: float = 1.0, end: int | 
         '<?xml version="1.0" encoding="UTF-8"?>',
         f"<!-- scenario: {scenario.name} -->",
         "<routes>",
-        '    <vType id="car" accel="2.6" decel="4.5" sigma="0.5" length="5" minGap="2.5" maxSpeed="16.67"/>',
+        '    <vType id="car" accel="2.6" decel="4.5" sigma="0.5" length="5" minGap="2.5" maxSpeed="20"/>',
     ]
     for wi, w in enumerate(scenario.windows):
         begin, stop = w.begin, w.end if end is None else min(w.end, end)
         if begin >= stop:
             continue
-        for (src, dst), vph in scenario.movement_volumes(w.volumes).items():
+        for (src, dst), vph in scenario.window_movements(w).items():
             rate = vph * scale / 3600.0
             if rate <= 0:
                 continue

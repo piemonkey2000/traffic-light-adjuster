@@ -41,6 +41,7 @@ class EpisodeMetrics:
     approach_delay: dict[str, float] = field(default_factory=dict)
     mean_queue: float = 0.0
     max_queue: int = 0
+    teleports: int = 0  # vehicles SUMO removed after being stuck 300 s (a sign of gridlock)
 
     def as_row(self) -> dict:
         row = {k: v for k, v in self.__dict__.items() if k != "approach_delay"}
@@ -77,7 +78,7 @@ class TrafficSignalEnv:
         self.min_green = min_green
         self.seed = seed
         self.gui = gui
-        if reward_fn not in ("queue", "wait"):
+        if reward_fn not in ("queue", "queue_fair", "wait"):
             raise ValueError(reward_fn)
         self.reward_fn = reward_fn
 
@@ -113,6 +114,7 @@ class TrafficSignalEnv:
             l: max(1.0, self.conn.lane.getLength(l) / 7.5) for l in self.in_lanes
         }
         self.queues: list[int] = []
+        self.teleports = 0
         if self.mode == "program" and self.program_id:
             self.conn.trafficlight.setProgram(network.TLS_ID, self.program_id)
         if self.mode == "agent":
@@ -140,6 +142,7 @@ class TrafficSignalEnv:
         if state is not None:
             self.conn.trafficlight.setRedYellowGreenState(network.TLS_ID, state)
         self.conn.simulationStep()
+        self.teleports += self.conn.simulation.getStartingTeleportNumber()
         self.queues.append(sum(self.conn.lane.getLastStepHaltingNumber(l) for l in self.in_lanes))
 
     def step(self, action: int):
@@ -185,15 +188,29 @@ class TrafficSignalEnv:
         "queue" (default): minus the mean number of stopped vehicles on the
         approaches, scaled by 1/10. Total delay is the queue integrated over
         time, so this directly targets delay.
+        "queue_fair": as "queue", minus a penalty once any vehicle has waited
+        more than 90 s, so no approach is starved to keep the busy ones moving.
         "wait": the drop in accumulated waiting time on the approaches, /100.
         """
-        if self.reward_fn == "queue":
+        if self.reward_fn in ("queue", "queue_fair"):
             recent = self.queues[-self.delta_t:] or [0]
-            return -float(np.mean(recent)) / 10.0
+            r = -float(np.mean(recent)) / 10.0
+            if self.reward_fn == "queue_fair":
+                r -= max(0.0, self.longest_wait() - 90.0) / 30.0
+            return r
         wait = self.total_waiting()
         r = (self._last_wait - wait) / 100.0
         self._last_wait = wait
         return r
+
+    def longest_wait(self) -> float:
+        """Longest current stop of any vehicle on the approaches (s). The first car in each lane waits longest."""
+        waits = [0.0]
+        for l in self.in_lanes:
+            ids = self.conn.lane.getLastStepVehicleIDs(l)
+            if ids:
+                waits.append(self.conn.vehicle.getWaitingTime(ids[-1]))  # last in list = nearest the stop line
+        return max(waits)
 
     def lane_queue(self, lane: str) -> int:
         return self.conn.lane.getLastStepHaltingNumber(lane)
@@ -204,7 +221,8 @@ class TrafficSignalEnv:
         self.close()  # flushes tripinfo
         root = ET.parse(self.tripinfo).getroot()
         trips = root.findall("tripinfo")
-        m = EpisodeMetrics(vehicles_completed=len(trips), vehicles_unfinished=unfinished)
+        m = EpisodeMetrics(vehicles_completed=len(trips), vehicles_unfinished=unfinished,
+                           teleports=self.teleports)
         if trips:
             delay = np.array([float(t.get("timeLoss")) for t in trips])
             m.mean_delay = float(delay.mean())

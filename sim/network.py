@@ -44,9 +44,12 @@ def green_states(net_file: Path = DEFAULT_NET, tls_id: str = TLS_ID) -> list[str
     """
     net = sumolib.net.readNet(str(net_file), withPrograms=True)
     program = next(iter(net.getTLS(tls_id).getPrograms().values()))
+    # Green stages: no yellow, some green, and longer than a clearance interval (an all-red
+    # interval can still show green for right-turn overlaps that continue into the next stage).
     return [
         ph.state for ph in program.getPhases()
         if "y" not in ph.state.lower() and any(c in "Gg" for c in ph.state)
+        and ph.duration > max(YELLOW_TIME, ALL_RED_TIME)
     ]
 
 
@@ -62,3 +65,13 @@ def link_lanes(net_file: Path = DEFAULT_NET, tls_id: str = TLS_ID) -> list[tuple
     for in_lane, out_lane, idx in net.getTLS(tls_id).getConnections():
         links[idx] = (in_lane.getID(), out_lane.getID())
     return [links[i] for i in sorted(links)]
+
+
+def link_directions(net_file: Path = DEFAULT_NET, tls_id: str = TLS_ID) -> list[str]:
+    """SUMO turn direction per signal link index: 's' straight, 'l'/'L' left, 'r'/'R' right, 't' U-turn."""
+    net = sumolib.net.readNet(str(net_file), withPrograms=True)
+    dirs: dict[int, str] = {}
+    for in_lane, out_lane, idx in net.getTLS(tls_id).getConnections():
+        con = next(c for c in in_lane.getOutgoing() if c.getToLane() == out_lane)
+        dirs[idx] = con.getDirection()
+    return [dirs[i] for i in sorted(dirs)]
